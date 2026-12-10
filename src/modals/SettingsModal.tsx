@@ -32,6 +32,12 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { fetchDriveTextFile, DriveFetchError } from '../utils/textImportSource';
 import { NeuView, NeuPressable, NeuToggle, NeuRadio } from '../components/Neumorphic';
 import { resolveDefaultTabId } from '../utils/tabDefaults';
+import {
+  normalizeTableDefaults,
+  MIN_TABLE_ROWS, MAX_TABLE_ROWS, MIN_TABLE_COLS, MAX_TABLE_COLS,
+  MIN_COL_WIDTH, MAX_COL_WIDTH, MIN_ROW_HEIGHT, MAX_ROW_HEIGHT,
+  DEFAULT_ROW_HEIGHT, COL_WIDTH_STEP, ROW_HEIGHT_STEP,
+} from '../utils/tableData';
 import PinSetupModal from '../components/PinSetupModal';
 import StickieStyleSection from '../components/StickieStyleSection';
 import AllTabFilterSection from '../components/AllTabFilterSection';
@@ -45,6 +51,39 @@ type SettingsModalProps = {
   notes: Note[];
   tabs: Tab[];
   onImportNotes: (notes: Note[], tabs: Tab[]) => void;
+};
+
+// Typeable number box for the Table defaults rows. Lives at module level (not
+// inside SettingsModal) so it keeps keyboard focus while the user types.
+// `shown` is what the stored value looks like ("104", "Auto"); the typed text
+// goes to onSubmit when editing ends, and the box then snaps back to `shown`.
+const DefaultNumField = ({
+  shown, onSubmit, color, borderColor, label,
+}: { shown: string; onSubmit: (text: string) => void; color: string; borderColor: string; label: string }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const finish = () => {
+    if (draft !== null) onSubmit(draft);
+    setDraft(null);
+  };
+  return (
+    <TextInput
+      style={{
+        width: 58, height: 30, borderRadius: 8, borderWidth: 1, borderColor,
+        textAlign: 'center', fontSize: 13, fontWeight: '700', color, paddingVertical: 0, paddingHorizontal: 4,
+      }}
+      value={draft ?? shown}
+      onFocus={() => setDraft(/^\d+$/.test(shown) ? shown : '')}
+      onChangeText={t => setDraft(t.replace(/[^0-9]/g, ''))}
+      onEndEditing={finish}
+      onSubmitEditing={finish}
+      keyboardType="number-pad"
+      returnKeyType="done"
+      selectTextOnFocus
+      maxLength={5}
+      underlineColorAndroid="transparent"
+      accessibilityLabel={label}
+    />
+  );
 };
 
 const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
@@ -560,7 +599,7 @@ const SettingsModal = ({
             <Row>
               <RowLabel label="Default note type" hint="Content type a brand-new note starts as" />
               <NeuView isDark={isDark} inset radius={10} style={{ flexDirection: 'row', padding: 3 }}>
-                {(['text', 'checklist'] as ContentType[]).map(type => {
+                {(['text', 'checklist', 'table'] as ContentType[]).map(type => {
                   const active = effectiveDefaultContentType === type;
                   return (
                     <NeuPressable
@@ -572,7 +611,7 @@ const SettingsModal = ({
                       onPress={() => onUpdateSettings({ defaultContentType: type })}
                     >
                       <Text style={{ fontSize: 12, fontWeight: active ? '700' : '400', color: active ? '#FFFFFF' : sub }}>
-                        {type === 'text' ? 'Text' : 'Checklist'}
+                        {type === 'text' ? 'Text' : type === 'checklist' ? 'Checklist' : 'Table'}
                       </Text>
                     </NeuPressable>
                   );
@@ -607,6 +646,86 @@ const SettingsModal = ({
                 })}
               </NeuView>
             </Row>
+          </SectionCard>
+
+          {/* ── TABLE DEFAULTS ── */}
+          <SectionHeader label="Table defaults" />
+          <SectionCard>
+            {(() => {
+              const td = normalizeTableDefaults(settings.tableDefaults);
+              const set = (patch: Partial<typeof td>) =>
+                onUpdateSettings({ tableDefaults: normalizeTableDefaults({ ...td, ...patch }) });
+              const num = (t: string) => parseInt(t, 10);
+              const stepBtn = (sign: string, onPress: () => void, off: boolean, label: string) => (
+                <NeuPressable
+                  isDark={isDark}
+                  radius={8}
+                  style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.4 : 1 }}
+                  onPress={onPress}
+                  accessibilityLabel={label}
+                >
+                  <Text style={{ fontSize: 16, color: text, lineHeight: 18 }}>{sign}</Text>
+                </NeuPressable>
+              );
+              const stepper = (
+                label: string, shown: string, unit: string | null,
+                onMinus: () => void, onPlus: () => void, minOff: boolean, maxOff: boolean,
+                onType: (t: string) => void,
+              ) => (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {stepBtn('−', onMinus, minOff, `Decrease ${label}`)}
+                  <DefaultNumField shown={shown} onSubmit={onType} color={text} borderColor={`${p.darkShadow}60`} label={label} />
+                  {unit && <Text style={{ fontSize: 11, color: sub }}>{unit}</Text>}
+                  {stepBtn('+', onPlus, maxOff, `Increase ${label}`)}
+                </View>
+              );
+              const toggleRow = (label: string, hint: string, value: boolean, onValueChange: (v: boolean) => void, last?: boolean) => (
+                <Row last={last}>
+                  <RowLabel label={label} hint={hint} />
+                  <NeuToggle value={value} onValueChange={onValueChange} isDark={isDark} />
+                </Row>
+              );
+              return (
+                <>
+                  <Row>
+                    <RowLabel label="Rows" hint={`Starting rows, ${MIN_TABLE_ROWS}–${MAX_TABLE_ROWS}`} />
+                    {stepper('Rows', String(td.rows), null,
+                      () => set({ rows: td.rows - 1 }), () => set({ rows: td.rows + 1 }),
+                      td.rows <= MIN_TABLE_ROWS, td.rows >= MAX_TABLE_ROWS,
+                      t => { const n = num(t); if (!isNaN(n)) set({ rows: n }); })}
+                  </Row>
+                  <Row>
+                    <RowLabel label="Columns" hint={`Starting columns, ${MIN_TABLE_COLS}–${MAX_TABLE_COLS}`} />
+                    {stepper('Columns', String(td.cols), null,
+                      () => set({ cols: td.cols - 1 }), () => set({ cols: td.cols + 1 }),
+                      td.cols <= MIN_TABLE_COLS, td.cols >= MAX_TABLE_COLS,
+                      t => { const n = num(t); if (!isNaN(n)) set({ cols: n }); })}
+                  </Row>
+                  <Row>
+                    <RowLabel label="Column width" hint={`${MIN_COL_WIDTH}–${MAX_COL_WIDTH} px`} />
+                    {stepper('Column width', String(td.colWidth), 'px',
+                      () => set({ colWidth: td.colWidth - COL_WIDTH_STEP }), () => set({ colWidth: td.colWidth + COL_WIDTH_STEP }),
+                      td.colWidth <= MIN_COL_WIDTH, td.colWidth >= MAX_COL_WIDTH,
+                      t => { const n = num(t); if (!isNaN(n)) set({ colWidth: n }); })}
+                  </Row>
+                  <Row>
+                    <RowLabel label="Row height" hint={`${MIN_ROW_HEIGHT}–${MAX_ROW_HEIGHT} px, or Auto`} />
+                    {stepper('Row height', td.rowHeight ? String(td.rowHeight) : 'Auto', td.rowHeight ? 'px' : null,
+                      // Stepping down from the minimum goes back to Auto.
+                      () => set({ rowHeight: td.rowHeight === 0 ? 0 : td.rowHeight <= MIN_ROW_HEIGHT ? 0 : td.rowHeight - ROW_HEIGHT_STEP }),
+                      () => set({ rowHeight: td.rowHeight === 0 ? DEFAULT_ROW_HEIGHT : td.rowHeight + ROW_HEIGHT_STEP }),
+                      td.rowHeight === 0, td.rowHeight >= MAX_ROW_HEIGHT,
+                      // Empty or 0 means Auto.
+                      t => { const n = num(t); set({ rowHeight: isNaN(n) ? 0 : n }); })}
+                  </Row>
+                  {toggleRow('Freeze column names', 'Keep the names row visible while scrolling', td.freezeNames, v => set({ freezeNames: v }))}
+                  {toggleRow('Freeze first column', 'Keep the first column visible while scrolling', td.freezeFirstCol, v => set({ freezeFirstCol: v }), true)}
+                  <Text style={{ fontSize: 10, color: sub, marginTop: 8 }}>
+                    Applies to new tables only. Existing tables keep their own settings.
+                  </Text>
+                </>
+              );
+            })()}
           </SectionCard>
 
           {/* ── SECURITY ── */}

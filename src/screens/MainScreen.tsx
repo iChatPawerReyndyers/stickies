@@ -22,7 +22,7 @@ import ReadOnlyModal from '../modals/ReadOnlyModal';
 import Toast from '../components/Toast';
 import PinLockScreen from '../components/PinLockScreen';
 import styles, { getCardSize } from '../styles';
-import { Note, ChecklistItem, ContentType, TextStyle, Tab, NoteMargins, DEFAULT_MARGINS, ItemSpacing, DEFAULT_ITEM_SPACING, DEFAULT_LINE_SPACING, ChecklistSort, ChecklistTextMode, AppSettings, SortOrder, DEFAULT_COL_SPAN, DEFAULT_ROW_SPAN, MAX_NOTE_ROW_SPAN, StickieStyle } from '../types';
+import { Note, ChecklistItem, ContentType, TextStyle, Tab, NoteMargins, DEFAULT_MARGINS, ItemSpacing, DEFAULT_ITEM_SPACING, DEFAULT_LINE_SPACING, ChecklistSort, ChecklistTextMode, AppSettings, SortOrder, DEFAULT_COL_SPAN, DEFAULT_ROW_SPAN, MAX_NOTE_ROW_SPAN, StickieStyle, BackgroundImageCover } from '../types';
 import {
   COLORS,
   TEXT_COLORS,
@@ -40,6 +40,7 @@ import { NEU_ACCENT, NEU_BASE } from '../theme/neumorphic';
 import { darkenColor } from '../utils/color';
 import { resolveImageUrl } from '../utils/googleDriveImage';
 import { resolveDefaultTabId } from '../utils/tabDefaults';
+import { parseTable, tableHasContent } from '../utils/tableData';
 import DraggableGridItem, { DraggableRect } from '../components/DraggableGridItem';
 
 // Hand-lettered "Stickies" wordmark shown in the header in place of plain
@@ -250,6 +251,7 @@ const MainScreen = () => {
   const [useSvgBackground, setUseSvgBackground] = useState(false);
   const [svgFrameId, setSvgFrameId] = useState<string | undefined>(undefined);
   const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | undefined>(undefined);
+  const [backgroundImageCover, setBackgroundImageCover] = useState<BackgroundImageCover>('content');
   const [selectedMargins, setSelectedMargins] = useState<NoteMargins>(DEFAULT_MARGINS);
   const [selectedItemSpacing, setSelectedItemSpacing] = useState<ItemSpacing>(DEFAULT_ITEM_SPACING);
   const [selectedLineSpacing, setSelectedLineSpacing] = useState<number>(DEFAULT_LINE_SPACING);
@@ -619,6 +621,7 @@ const MainScreen = () => {
       setSelectedChecklistSort('as-is');
       setSelectedChecklistTextMode(settings.defaultChecklistTextMode);
     }
+    setBackgroundImageCover('content');
     setSelectedColSpan(DEFAULT_COL_SPAN);
     setSelectedRowSpan(DEFAULT_ROW_SPAN);
     setChecklistSnapshot(undefined);
@@ -658,12 +661,19 @@ const MainScreen = () => {
   };
 
   const extractTitleFromContent = (contentType: ContentType, content: string | ChecklistItem[]): string => {
+    if (contentType === 'table') {
+      const table = parseTable(content);
+      const firstCell = table.cells.flat().find(cell => cell.trim());
+      return table.title.trim() || firstCell?.trim() || 'Untitled Table';
+    }
     if (contentType === 'text') {
       const text = content as string;
       const words = text.trim().split(/\s+/);
       return words.slice(0, 5).join(' ') || 'Untitled Note';
     }
-    const items = content as ChecklistItem[];
+    // Guard: never assume an array — a note whose content type and content
+    // shape disagree shouldn't crash saving.
+    const items = Array.isArray(content) ? content : [];
     const firstItem = items.find(item => item.text.trim());
     return firstItem?.text.trim() || 'Untitled Note';
   };
@@ -680,6 +690,7 @@ const MainScreen = () => {
     setUseSvgBackground(note.useSvgBackground || false);
     setSvgFrameId(note.svgFrameId);
     setBackgroundImageUrl(note.backgroundImageUrl);
+    setBackgroundImageCover(note.backgroundImageCover || 'content');
     setSelectedMargins(note.margins || DEFAULT_MARGINS);
     setSelectedItemSpacing(note.itemSpacing || DEFAULT_ITEM_SPACING);
     setSelectedLineSpacing(note.lineSpacing ?? DEFAULT_LINE_SPACING);
@@ -756,7 +767,12 @@ const MainScreen = () => {
   };
 
   const saveNote = () => {
-    if (typeof newNoteContent === 'string' && !newNoteContent.trim()) {
+    if (newNoteContentType === 'table') {
+      if (!tableHasContent(parseTable(newNoteContent))) {
+        Alert.alert('Error', 'Please enter some content');
+        return;
+      }
+    } else if (typeof newNoteContent === 'string' && !newNoteContent.trim()) {
       Alert.alert('Error', 'Please enter some content');
       return;
     }
@@ -784,6 +800,7 @@ const MainScreen = () => {
               useSvgBackground,
               svgFrameId: useSvgBackground ? svgFrameId : undefined,
               backgroundImageUrl,
+              backgroundImageCover,
               margins: selectedMargins,
               itemSpacing: selectedItemSpacing,
               lineSpacing: selectedLineSpacing,
@@ -811,6 +828,7 @@ const MainScreen = () => {
         useSvgBackground,
         svgFrameId: useSvgBackground ? svgFrameId : undefined,
         backgroundImageUrl,
+        backgroundImageCover,
         margins: selectedMargins,
         itemSpacing: selectedItemSpacing,
         lineSpacing: selectedLineSpacing,
@@ -1354,6 +1372,7 @@ const MainScreen = () => {
         isDark={settings.theme === 'dark'}
         contentType={newNoteContentType}
         onContentTypeChange={setNewNoteContentType}
+        tableDefaults={settings.tableDefaults}
         content={newNoteContent}
         onContentChange={setNewNoteContent}
         selectedColor={selectedColor}
@@ -1375,6 +1394,8 @@ const MainScreen = () => {
         onSvgFrameIdChange={setSvgFrameId}
         backgroundImageUrl={backgroundImageUrl}
         onBackgroundImageUrlChange={setBackgroundImageUrl}
+        backgroundImageCover={backgroundImageCover}
+        onBackgroundImageCoverChange={setBackgroundImageCover}
         selectedMargins={selectedMargins}
         onMarginsChange={setSelectedMargins}
         selectedItemSpacing={selectedItemSpacing}
@@ -1442,6 +1463,7 @@ const MainScreen = () => {
         svgFrameId={viewOnlyNote?.svgFrameId}
         backgroundImageUrl={viewOnlyNote?.backgroundImageUrl}
         onBackgroundImageUrlChange={() => {}}
+        backgroundImageCover={viewOnlyNote?.backgroundImageCover}
         selectedMargins={viewOnlyNote?.margins || DEFAULT_MARGINS}
         onMarginsChange={() => {}}
         selectedItemSpacing={viewOnlyNote?.itemSpacing || DEFAULT_ITEM_SPACING}

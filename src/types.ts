@@ -1,4 +1,20 @@
-export type ContentType = 'text' | 'checklist';
+// 'table' notes keep their whole table as a JSON string in Note.content —
+// see utils/tableData.ts.
+export type ContentType = 'text' | 'checklist' | 'table';
+// Starting shape/settings for a brand-new table note (Settings → Table
+// defaults). Existing tables keep their own settings. rowHeight 0 = Auto.
+export interface TableDefaults {
+  rows: number;
+  cols: number;
+  colWidth: number;
+  rowHeight: number;
+  freezeNames: boolean;
+  freezeFirstCol: boolean;
+}
+// How much of the sticky a note's background image sits behind: 'content' =
+// the content area only, edge to edge (header and footer stay plain);
+// 'whole' = the entire sticky. The image is always stretched to its area.
+export type BackgroundImageCover = 'content' | 'whole';
 export type TextStyle = 'normal' | 'bold' | 'italic' | 'underline';
 export type ChecklistSort = 'as-is' | 'unchecked-first' | 'alphabetical';
 export type ChecklistTextMode = 'single' | 'wrap';
@@ -54,6 +70,9 @@ export interface AppSettings {
   // Content type ('text' or 'checklist') a brand-new note starts as, same
   // role as defaultColor/defaultFont/defaultFontSize above.
   defaultContentType: ContentType;
+  // Optional so settings saved before this existed still load; read it via
+  // normalizeTableDefaults() (utils/tableData.ts), which fills any gaps.
+  tableDefaults?: TableDefaults;
   stickieStyles: StickieStyle[];
   defaultStyleId?: string;
   // When true, a brand-new note (and a note whose "Use StickieStyle" toggle
@@ -144,6 +163,8 @@ export interface Note {
   // utils/googleDriveImage.ts) used as this note's background. Ignored
   // whenever useSvgBackground is true (the SVG frame wins).
   backgroundImageUrl?: string;
+  // Unset = 'content'.
+  backgroundImageCover?: BackgroundImageCover;
   margins?: NoteMargins;
   itemSpacing?: ItemSpacing;
   lineSpacing?: number;

@@ -6,6 +6,8 @@ import { NeuPressable } from '../components/Neumorphic';
 import { resolveFontStyle } from '../utils/fontResolver';
 import { getNeuPalette, NEU_ACCENT, NEU_DANGER, NEU_RADIUS } from '../theme/neumorphic';
 import RichText from '../components/RichText';
+import TableEditor from '../components/TableEditor';
+import { parseTable } from '../utils/tableData';
 
 // Fixed bottom padding baked into styles.modalContent — subtracted below so
 // the computed scroll-area height matches the actual space left over after
@@ -72,6 +74,23 @@ const ReadOnlyModal = ({ visible, note, onClose, onRestore, onDeleteForever, isD
 
   const renderContent = () => {
     const textStyle = getTextStyle();
+
+    if (note.contentType === 'table') {
+      const boldStyle = { ...textStyle, ...resolveFontStyle(note.fontFamily, 'bold') };
+      return (
+        <TableEditor
+          value={parseTable(note.content)}
+          onChange={() => {}}
+          readOnly
+          backgroundColor={note.color}
+          gridMaxHeight={Math.round(Dimensions.get('window').height * 0.4)}
+          textColor={note.textColor}
+          textStyle={[styles.readOnlyContent, textStyle, { marginBottom: 0 }]}
+          headerTextStyle={[styles.readOnlyContent, boldStyle, { marginBottom: 0 }]}
+          titleTextStyle={[styles.readOnlyContent, boldStyle]}
+        />
+      );
+    }
 
     if (note.contentType === 'text') {
       return <RichText text={note.content as string} style={[styles.readOnlyContent, textStyle]} />;

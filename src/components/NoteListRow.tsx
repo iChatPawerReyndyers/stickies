@@ -1,8 +1,10 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, GestureResponderEvent } from 'react-native';
+import { View, Text, Image, StyleSheet, TouchableOpacity, GestureResponderEvent } from 'react-native';
 import { Note } from '../types';
+import { resolveImageUrl } from '../utils/googleDriveImage';
 import { NeuPressable } from './Neumorphic';
 import { NEU_ACCENT, NEU_RADIUS } from '../theme/neumorphic';
+import { parseTable } from '../utils/tableData';
 
 // Fixed margin the neumorphic shadow is allowed to bleed past the row's
 // own bounds — wrapping the row in an overflow:'hidden' container this
@@ -53,6 +55,13 @@ const NoteListRow = ({
   canMoveDown = true,
 }: NoteListRowProps) => {
   const getSnippet = (): string => {
+    if (note.contentType === 'table') {
+      const table = parseTable(note.content);
+      const rows = table.cells
+        .filter(row => row.some(cell => cell.trim()))
+        .map(row => row.filter(cell => cell.trim()).join(', '));
+      return rows.join(' · ');
+    }
     if (note.contentType === 'text') {
       return (note.content as string).trim();
     }
@@ -60,6 +69,10 @@ const NoteListRow = ({
     const checkItems = items.slice(1).filter(i => i.text.trim());
     return checkItems.map(i => i.text).join(' · ');
   };
+
+  // Same rule as NoteCard: an SVG frame wins over a background image.
+  const hasFrame = !!(note.useSvgBackground && note.svgFrameId);
+  const resolvedImageUrl = !hasFrame ? resolveImageUrl(note.backgroundImageUrl) : undefined;
 
   return (
     <View
@@ -73,13 +86,26 @@ const NoteListRow = ({
       <NeuPressable
         radius={NEU_RADIUS.lg}
         isDark={isDark}
-        backgroundColor={note.color}
+        backgroundColor={resolvedImageUrl ? 'transparent' : note.color}
         noShadow={hasScreenBackgroundImage}
-        style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}
+        style={{ flexDirection: 'row', alignItems: 'center', padding: 14, overflow: 'hidden' }}
         onPress={rearrangeMode ? undefined : onEdit}
         onLongPress={rearrangeMode ? undefined : onLongPress}
         delayLongPress={200}
       >
+        {!!resolvedImageUrl && (
+          <>
+            <Image
+              source={{ uri: resolvedImageUrl }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="stretch"
+            />
+            <View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(255,255,255,0.15)' }]}
+            />
+          </>
+        )}
         <View style={{ flex: 1 }}>
           <Text
             style={{ fontFamily: note.fontFamily, color: note.textColor, fontWeight: '700', fontSize: 15, marginBottom: 3 }}
@@ -98,6 +124,9 @@ const NoteListRow = ({
         </View>
         {note.contentType === 'checklist' && (
           <Text style={{ fontSize: 13, color: note.textColor, opacity: 0.6, marginLeft: 8 }}>☑</Text>
+        )}
+        {note.contentType === 'table' && (
+          <Text style={{ fontSize: 13, color: note.textColor, opacity: 0.6, marginLeft: 8 }}>▦</Text>
         )}
         {rearrangeMode && (
           <View style={{ flexDirection: 'column', marginLeft: 10, gap: 4 }}>

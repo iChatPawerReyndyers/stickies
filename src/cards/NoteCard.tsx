@@ -9,6 +9,7 @@ import { resolveImageUrl } from '../utils/googleDriveImage';
 import { resolveFontStyle } from '../utils/fontResolver';
 import CheckboxIcon from '../components/CheckboxIcon';
 import RichText from '../components/RichText';
+import { parseTable, hasColumnNames } from '../utils/tableData';
 
 type NoteCardProps = {
   note: Note;
@@ -79,6 +80,87 @@ const NoteCard = ({ note, onEdit, onDelete, onLongPress, cardSize: propCardSize,
 
   const renderPreview = () => {
     const textStyle = getTextStyle();
+
+    // Table — mini bordered grid showing as many rows/columns as fit, with a
+    // trailing "…" whenever some are left out. Cells are single-line and
+    // ellipsized so the card never has to scroll.
+    if (note.contentType === 'table') {
+      const table = parseTable(note.content);
+      const totalRows = table.cells.length;
+      const totalCols = table.cells[0]?.length ?? 0;
+      const named = hasColumnNames(table);
+      const titleRowHeight = table.title.trim() ? 8 * 1.2 + 3 : 0;
+      const tableRowHeight = 8 * 1.2 + 5;
+      // The header row (column names) takes one row's worth of room.
+      const headerRows = named ? 1 : 0;
+      const availableWidth = Math.max(0, width - 24 - cardMargin.paddingLeft - cardMargin.paddingRight);
+      const maxColsFit = Math.max(1, Math.min(totalCols, Math.floor(availableWidth / 42)));
+      const maxRowsFit = Math.max(1, Math.floor((availableHeight - titleRowHeight) / tableRowHeight) - headerRows);
+      const rowOverflow = totalRows > maxRowsFit;
+      const hasOverflow = rowOverflow || totalCols > maxColsFit;
+      // Reserve one row's worth of room for the "…" line when rows get cut.
+      const shownRows = rowOverflow ? Math.max(1, maxRowsFit - 1) : totalRows;
+      const borderColor = /^#[0-9a-fA-F]{6}$/.test(note.textColor) ? `${note.textColor}66` : 'rgba(0,0,0,0.3)';
+      const headerFill = /^#[0-9a-fA-F]{6}$/.test(note.textColor) ? `${note.textColor}1F` : 'rgba(0,0,0,0.08)';
+      // Fill mode: the mini grid stretches to cover the card's whole preview
+      // area, rows sharing the height.
+      const fillCard = table.fillSticky;
+      const rowStyle = fillCard ? { flexDirection: 'row' as const, flex: 1 } : { flexDirection: 'row' as const };
+      return (
+        <View style={fillCard ? { height: availableHeight } : undefined}>
+          {table.title.trim() ? (
+            <RichText
+              text={table.title}
+              style={[styles.cardPreview, getTitleTextStyle(), { marginBottom: 3 }]}
+              numberOfLines={1}
+            />
+          ) : null}
+          {named && (
+            <View style={{ flexDirection: 'row' }}>
+              {table.columns.slice(0, maxColsFit).map((name, c) => (
+                <View
+                  key={c}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    borderWidth: 0.5,
+                    borderColor,
+                    marginLeft: c === 0 ? 0 : -0.5,
+                    paddingHorizontal: 3,
+                    paddingVertical: 2,
+                    backgroundColor: headerFill,
+                  }}
+                >
+                  <RichText text={name} style={[styles.cardPreview, getTitleTextStyle()]} numberOfLines={1} />
+                </View>
+              ))}
+            </View>
+          )}
+          {table.cells.slice(0, shownRows).map((row, r) => (
+            <View key={r} style={rowStyle}>
+              {row.slice(0, maxColsFit).map((cell, c) => (
+                <View
+                  key={c}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    borderWidth: 0.5,
+                    borderColor,
+                    marginLeft: c === 0 ? 0 : -0.5,
+                    marginTop: r === 0 && !named ? 0 : -0.5,
+                    paddingHorizontal: 3,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <RichText text={cell} style={[styles.cardPreview, textStyle]} numberOfLines={1} />
+                </View>
+              ))}
+            </View>
+          ))}
+          {hasOverflow && <Text style={[styles.cardPreview, textStyle, { marginTop: 2 }]}>…</Text>}
+        </View>
+      );
+    }
 
     if (note.contentType === 'text') {
       // Show as many wrapped lines as will actually fit, then let RN's own
@@ -196,10 +278,12 @@ const NoteCard = ({ note, onEdit, onDelete, onLongPress, cardSize: propCardSize,
       )}
       {resolvedImageUrl && (
         <>
+          {/* Cards have no header or footer, so the image always covers the
+              whole card, stretched to it. */}
           <Image
             source={{ uri: resolvedImageUrl }}
             style={styles.cardSvgBackground}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
           <View style={styles.cardSvgBlurOverlay} pointerEvents="none" />
         </>
